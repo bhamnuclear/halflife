@@ -1283,12 +1283,20 @@ void file_status(char *fname, int len)
 int find_strt_end_zeros(int numch)
 {
     static int flgstrt = 0, flgend = 0;
-    int     i = 0;
+    int     i = 0, itmp;
     char    ans[3*CHLEN] = "";
         
-    /*check start y value of data for zeros*/
-    while (i < numch && ft.y[i] == 0.0f) i++;
-   
+    /*check start y value of data for zeros and continue until
+      current channel and next two are both none zero*/
+    while (i < numch && (ft.y[i] == 0.0f || ft.y[i+1] == 0.0f
+            || ft.y[i+2] == 0.0f) ) i++;
+    
+    /*now check if current channel counts is less than 85% of average
+      of next two channel counts, but only try 5 times*/
+    itmp = i;
+    while ( ft.y[i] < 0.85*0.5*(ft.y[i+1]+ft.y[i+2]) && (i - itmp) < 5 ) i++;
+    if( (i - itmp) == 5) i = itmp;
+        
     if (i < numch && i > 0)
     {
         printf("    Data >0 start at data ch#%d (x=%.2f,y=%.2f)\n",
@@ -1301,9 +1309,16 @@ int find_strt_end_zeros(int numch)
     /*else leave limit as is - set in spectrum read function*/
     /*else lim[0] = 0;*/
     
-    /*check end y value of data for zeros*/
+    /*check end y values and two adjacent values of data for zeros*/
     i = numch - 1;
-    while (i > 0 && ft.y[i] == 0.0f) i--;
+    while (i > 0 && (ft.y[i] == 0.0f || ft.y[i-1] == 0.0f
+            || ft.y[i-2] == 0.0f) ) i--;
+
+    /*now check if current channel counts is less than 85% of average
+      of next two channel counts, but only try 5 times*/
+    itmp = i;
+    while ( ft.y[i] < 0.85*0.5*(ft.y[i-1]+ft.y[i-2]) && (itmp - i) < 5 ) i--;
+    if( (itmp - i) == 5) i = itmp;
     
     if (i > lim[0] && ( (i <  (numch - 1)) || (i < lim[1]) ) )
     {
