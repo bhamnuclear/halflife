@@ -133,7 +133,7 @@ int main(int argc, char *argv[])
     extern double fit, derivs[NUMPARS], bkgnd, fact[NUMPARS+1], spc[1], x12[2];
     extern int gdfit, lim[2], pid[40], pcnt;
     extern char par_nm[NUMPARS+1][CHPLEN], func_nm[NUMFUNC+1][CHFLEN], clr[10][12];
-    double  chisq = 0.0, init[NUMPARS+1], bklo = 0.0, bklo2, chisqlo;
+    double  chisq = 0.0, init[NUMPARS+1], bkstp, bklo = 0.0, bklo2, chisqlo;
     int     f, i, md = 0, numch = 0, col = 0, flginp = 0, flginit = 0, r = -1;
     int     aut = 0, bkcnt, flgbkpm, plt = 0, strt = 1;
     char    ans[3*CHLEN] = "", inname[CHLEN] = "", outname[CHLEN] = "";
@@ -322,7 +322,6 @@ int main(int argc, char *argv[])
                 /*prepare filenames and write data*/
                 prep_write(inname, outname, nm, ans, numch, 2);
             }
-
             /*ask about opening data in P_PROG to aid choosing initial parameters
                 providing P_PROG exists and file is not an ORTEC (.Spe or .Chn) file*/
             plot_data(ans, cmd, inname, outname, plt, 1);       
@@ -501,60 +500,69 @@ int main(int argc, char *argv[])
 	    bkcnt = 0;
             bklo = bkgnd;
 	    bklo2 = bkgnd;
-            flgbkpm = 1;
             chisqlo = 10000.0;
- 	    printf("  Bkgnd     t1/2    Chisq/D.O.F \n");
-            while (1)
+            
+            /*bkdiff: value added or subtracted to background for each step*/
+            bkstp = 100.0f;
+            while (bkstp > 0.9f)
             {
-	        if ( (r = fitter(MITER, &chisq, 0)) == 0 )
-	    	{
-		    printf("  %.2f    %.2f    %.5f\n",
-		        bkgnd,(ft.pars[0]/fact[0]),chisq);
-	    	    /*if lower chisq update best bkgnd as bklo*/
-                    if (chisq < chisqlo)
+                printf("Background step size set to: %f\n",bkstp);
+                flgbkpm = 1;
+ 	        if (chisqlo == 10000.0f) printf("    Bkgnd     t1/2    Chisq/D.O.F \n");
+                while (1)
+                {
+	            if ( (r = fitter(MITER, &chisq, 0)) == 0 )
+	    	    {
+		        printf("  %8.2f    %.2f    %.5f\n",
+		            bkgnd,(ft.pars[0]/fact[0]),chisq);
+	    	        /*if lower chisq update best bkgnd as bklo*/
+                        if (chisq < chisqlo)
+                        {
+                            /*printf("chisq: %.5f, chisqlo: %.5f\n",chisq,chisqlo);*/
+                            bklo = bkgnd;
+                            bkcnt = 0;
+                            /*update chisq*/
+                            chisqlo = chisq;
+                        }
+                        /*else increment 'no improvement in chisq' counter*/
+                        else bkcnt++;
+                        
+                        /*if no change from original three times set minus flag*/
+                        if ( (fabs(bklo2 - bklo) < 0.001) && bkcnt > 2 && flgbkpm == 1)
+                        {
+		            /*flgbkpm = -1 means subtract to search for background*/
+                            flgbkpm = -1;
+                            bkgnd = bklo;
+                            bkcnt = 0;
+                            /*printf("Sign flgbkpm=%d (blko2-bklo:%f - %f)\n",
+                                flgbkpm,bklo2,bklo);*/
+                        }
+		    }
+		    else printf(" Bad fit!\n");
+/*		    chi2(&chisq);
+		    printf("For bkgnd = %f --> chisq/D.O.F = %.3f\n",bkgnd,chisq);*/
+                    /*exit loop after four times no change*/
+                    if (bkcnt > 3)
                     {
-                        /*printf("chisq: %.5f, chisqlo: %.5f\n",chisq,chisqlo);*/
-                        bklo = bkgnd;
-                        bkcnt = 0;
-                        /*update chisq*/
-                        chisqlo = chisq;
-                    }
-                    /*else increment 'no improvement in chisq' counter*/
-                    else bkcnt++;
-                    
-                    /*if no change from original three times set minus flag*/
-                    if ( (fabs(bklo2 - bklo) < 0.001) && bkcnt > 2 && flgbkpm == 1)
-                    {
-		        /*flgbkpm = -1 means subtract to search for background*/
-                        flgbkpm = -1;
                         bkgnd = bklo;
-                        bkcnt = 0;
-                        /*printf("Sign flgbkpm=%d (blko2-bklo:%f - %f)\n",
-                            flgbkpm,bklo2,bklo);*/
+                        /*printf("In 1st break if, bklo:%.2f, bkgnd: %.2f\n",bklo,bkgnd);*/
+                        break;
                     }
-		}
-		else printf(" Bad fit!\n");
-/*		chi2(&chisq);
-		printf("For bkgnd = %f --> chisq/D.O.F = %.3f\n",bkgnd,chisq);*/
-                /*exit loop after four times no change*/
-                if (bkcnt > 3)
-                {
-                    bkgnd = bklo;
-                    /*printf("In 1st break if, bklo:%.2f, bkgnd: %.2f\n",bklo,bkgnd);*/
-                    break;
+                    /*update bkgnd value for testing*/
+                    if (flgbkpm == 1 || (flgbkpm == -1 && bkgnd - bkstp >= 0.0))
+                            bkgnd += (double)flgbkpm*bkstp;
+                    /*if can't up-date bkgnd, stop, e.g. if bkgnd has descended to 0.0*/
+                    else
+                    {
+                        /*printf("In 2nd break if, bklo:%.2f, bkgnd: %.2f\n",bklo,bkgnd);*/
+                        bkgnd = bklo;
+                        break;
+                    }
+                    /*printf("bkcnt = %d, bkgnd = %f (%f), %d\n",
+                        bkcnt,bkgnd,bklo,flgbkpm);*/
                 }
-                /*update bkgnd value for testing*/
-                if (flgbkpm == 1 || (flgbkpm == -1 && bkgnd - 0.1 >= 0.0))
-                        bkgnd += (double)flgbkpm*0.1;
-                /*if can't up-date bkgnd, stop, e.g. if bkgnd has descended to 0.0*/
-                else
-                {
-                    /*printf("In 2nd break if, bklo:%.2f, bkgnd: %.2f\n",bklo,bkgnd);*/
-                    bkgnd = bklo;
-                    break;
-                }
-                /*printf("bkcnt = %d, bkgnd = %f (%f), %d\n",
-                    bkcnt,bkgnd,bklo,flgbkpm);*/
+                /*reduce step size by factor of 10 for background testing*/
+                bkstp /= 10.0f;
             }
             printf("Chisqlo: %.5f for Bkgnd: %.2f\n",chisqlo,bkgnd);
  /*    	    read_par(init, 4, 1, "Enter value for background constant background level (not fitted)\n");*/
@@ -1306,7 +1314,7 @@ void file_status(char *fname, int len)
     struct stat statbuf;      /*need include files sys/stat.h and sys/types.h*/
     
     /*if present store extension*/
-    if ( strrchr(fname,'.') ) strncpy(ext, strrchr(fname, '.' ), 4);
+    //if ( strrchr(fname,'.') ) strncpy(ext, strrchr(fname, '.' ), 4);
     while ( (stat(fname, &statbuf) == 0) || strlen(fname) == 0 )
     {
     	if (strlen(fname) == 0)
@@ -1325,8 +1333,8 @@ void file_status(char *fname, int len)
     	    }
         }
 	get_line(fname, len);
-        /*if no extension, add it if name length non-zero*/
-        if (strlen(fname) > 0) set_ext(fname, ext);
+        /*if no extension, add it if name and extension length non-zero*/
+        if (strlen(fname) > 0 && strlen(ext) > 0) set_ext(fname, ext);
     }
 } /*END file_status()*/
 
@@ -2324,7 +2332,11 @@ void prep_write(char inname[], char outname[], char nm[], char ans[],
         /*strcmp returns zero if identical, i.e. if not equal to NULL*/
         if ( (!strcmp( (strrchr(nm,'.')), ".Spe" )) ||
               (!strcmp( (strrchr(nm,'.')), ".Chn" )) )
+        {
             set_ext(nm, ".txt");
+            /*change ans if needed below*/
+            set_ext(ans, ".txt");
+        }
     }
     /*if equal to NULL just add _?col to the end*/
     else
@@ -2335,6 +2347,14 @@ void prep_write(char inname[], char outname[], char nm[], char ans[],
     }
     printf("Output filename for %d column data: %s\n",col,nm);
     file_status(nm, CHLEN);
+    /*check if new file name has _?col and an extension*/
+    /*if no extension*/
+    if ( ! strrchr(nm,'.') ) set_ext(nm, ".txt");
+    /*check if new file name has _?col and an extension*/
+    /*strcmp returns zero if identical, i.e. if not equal to NULL*/
+    if ( strncmp( (strrchr(nm,'.')-5), ans, 5) )
+        strncpy( (strrchr(nm,'.')), ans, (int)(CHLEN-strlen(nm)-5));
+        
     /*note numch is full spectrum length including zeros. Ignoring limits*/
     ascii_write(nm, numch, col);
     strcpy(inname, nm);
