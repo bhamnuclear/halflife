@@ -473,11 +473,6 @@ int main(int argc, char *argv[])
 	}
 	else if (md == 6 && r == 0)
 	{
-            /*store current value of bkgnd for step-by-step comparison
-                bklo, and for testing the whether to exit while, bklo2*/
-	    bkcnt = 0;
-            bklo = bkgnd;
-	    bklo2 = bkgnd;
             chisqlo = 10000.0;
             
             /*bkdiff: value added or subtracted to background for each step*/
@@ -486,11 +481,17 @@ int main(int argc, char *argv[])
               rounded down to order of magnitude*/
             while (bkstp <= bkgnd / 10) bkstp *= 10;
             
-            while (bkstp > 0.9f)
+ 	    printf("    Bkgnd     t1/2    Chisq/D.O.F \n");
+            while (bkstp > 0.09f)
             {
+                /*store current value of bkgnd for step-by-step comparison
+                    bklo, and for testing the whether to exit while, bklo2*/
+	        bkcnt = 0;
+                bklo = bkgnd;
+	        bklo2 = bkgnd;
                 printf("Background step size set to: %f\n",bkstp);
                 flgbkpm = 1;
- 	        if (chisqlo == 10000.0f) printf("    Bkgnd     t1/2    Chisq/D.O.F \n");
+                //chisqlo = chisq + 1.0f;
                 while (1)
                 {
 	            if ( (r = fitter(MITER, &chisq, 0)) == 0 )
@@ -1307,56 +1308,72 @@ void file_status(char *fname, int len)
 int find_strt_end_zeros(int numch)
 {
     static int flgstrt = 0, flgend = 0;
-    int     i = 0, itmp;
+    int     i = 0, idiff = 0, imn = 0, imx = 0, istrt = 0;
     char    ans[3*CHLEN] = "";
         
-    /*check start y value of data for zeros and continue until
-      current channel and next two are both none zero*/
-    while (i < numch && (ft.y[i] == 0.0f || ft.y[i+1] == 0.0f
-            || ft.y[i+2] == 0.0f) ) i++;
-    
-    /*now check if current channel counts is less than 85% of average
-      of next two channel counts, but only try 5 times*/
-    itmp = i;
-    while ( ft.y[i] < 0.85*0.5*(ft.y[i+1]+ft.y[i+2]) && (i - itmp) < 5 ) i++;
-    if( (i - itmp) == 5) i = itmp;
+    /*check y value of dat. To omit zeros find longest run of non-zeros
+        and use the start and end channels of that run as the limits*/
+    while (i < numch)
+    {
+        istrt = i;
+        while (i < numch && (ft.y[i] > 0.0f)) i++;
         
-    if (i < numch && i > 0)
+        /*if run of non-zeros is longer than previous longest
+            run (idiff) update idiff*/
+        if ( (i - istrt) > idiff )
+        {
+            idiff = i - istrt;
+            imn = istrt;
+            /*imx is reduced by 1 as i has been incremented after last
+                non-zero value found check*/
+            imx = i-1;
+        }
+        /*move forward passed zeros*/
+        while (i < numch && (ft.y[i] == 0.0f)) i++;
+    }
+    
+    /*now check if current (new start) channel counts are less than
+      85% of average of next two channel counts, but only try 5 times*/
+    i = imn;
+    while ( ft.y[i] < 0.85*0.5*(ft.y[i+1]+ft.y[i+2]) && (i - imn) < 5 ) i++;
+    if( (i - imn) == 5) i = imn;
+    else
+    {
+        /*reduce idiff accordingly*/
+        idiff -= (i - imn);
+        imn = i;
+    }
+    /*do the same at imx*/
+    i = imx;
+    while ( ft.y[i] < 0.85*0.5*(ft.y[i-1]+ft.y[i-2]) && (imx - i) < 5 ) i--;
+    if( (imx - i) == 5) i = imx;
+    else
+    {
+        /*reduce idiff accordingly*/
+        idiff -= (imx - i);
+        imx = i;
+    }
+    
+    if (imn < numch && imn > 0)
     {
         printf("    Data >0 start at data ch#%d (x=%.2f,y=%.2f)\n",
-                        i,ft.x[i],ft.y[i]);
+                        imn,ft.x[imn],ft.y[imn]);
         /*here, if set, preserve current limit for display*/
         /*if flgstrt already set, then change lim[0].*/
-        if (lim[0] == 0 || flgstrt) lim[0] = i;
+        if (lim[0] == 0 || flgstrt) lim[0] = imn;
         flgstrt = 1;
-    }
-    /*else leave limit as is - set in spectrum read function*/
-    /*else lim[0] = 0;*/
-    
-    /*check end y values and two adjacent values of data for zeros*/
-    i = numch - 1;
-    while (i > 0 && (ft.y[i] == 0.0f || ft.y[i-1] == 0.0f
-            || ft.y[i-2] == 0.0f) ) i--;
-
-    /*now check if current channel counts is less than 85% of average
-      of next two channel counts, but only try 5 times*/
-    itmp = i;
-    while ( ft.y[i] < 0.85*0.5*(ft.y[i-1]+ft.y[i-2]) && (itmp - i) < 5 ) i--;
-    if( (itmp - i) == 5) i = itmp;
-    
-    if (i > lim[0] && ( (i <  (numch - 1)) || (i < lim[1]) ) )
+    }    
+    if (imx > lim[0] && ( (imx <  (numch - 1)) || (imx < lim[1]) ) )
     {
         if (!flgstrt) printf("\n");
         printf("    Data >0 end at data ch#%d (x=%.2f,y=%.2f)\n",
-                        i,ft.x[i],ft.y[i]);
+                        imx,ft.x[imx],ft.y[imx]);
         /*here, if set, preserve current limit for display*/
         /*if flgend already set, then change lim[1].*/
-        if (lim[1] == (numch - 1) || (flgend && i < lim[1]) ) lim[1] = i;
+        if (lim[1] == (numch - 1) || (flgend && i < lim[1]) ) lim[1] = imx;
         flgend = 1;
     }
-    /*else leave limit as is - set in spectrum read function*/
-    /*else lim[1] = numch - 1;*/
-    
+
     while (1)
     {
         if (flgstrt || flgend)
