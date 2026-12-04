@@ -503,7 +503,11 @@ int main(int argc, char *argv[])
             chisqlo = 10000.0;
             
             /*bkdiff: value added or subtracted to background for each step*/
-            bkstp = 100.0f;
+            bkstp = 1.0f;
+            /*choose initial step size based on value of bkgnd
+              rounded down to order of magnitude*/
+            while (bkstp <= bkgnd / 10) bkstp *= 10;
+            
             while (bkstp > 0.9f)
             {
                 printf("Background step size set to: %f\n",bkstp);
